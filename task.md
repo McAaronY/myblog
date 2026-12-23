@@ -181,3 +181,29 @@
 - 需求：`license.name` 改为 `arron`，`license.link` 改为 `https://yyl202248.ch.eu.org/`
 - 处理：按需求修改两值，未改动 `template: false`，因此该行当前仍不渲染
 - 待确认：站点其他位置署名是 `Aaron(Yang)`，此处按用户原文写的 `arron`，需要统一时再改
+
+---
+
+## T-005 新增日常 SQL 文章
+
+- **时间**：2026-12-02 CST
+- **需求**：新增 `_posts/2026-12-02-sql.md`，覆盖 1) 增删改查与子查询 2) 常用函数（IF / CONCAT / CASE 等） 3) 存储过程与函数 4) 关系数据库及各版本差异
+- **状态**：待测试
+
+### 结构
+
+| 章节 | 内容 |
+| --- | --- |
+| 一、增删改查 | SELECT 骨架与执行顺序、连接查询、UPSERT、UPDATE/DELETE 安全习惯 |
+| 二、子查询 | 四类位置对照表、相关子查询、CTE 改写、ROW_NUMBER 取最新 |
+| 三、常用函数 | CASE / IF、COALESCE / IFNULL / NULLIF、CONCAT 系列、日期数值、窗口函数速览 |
+| 四、存储过程与函数 | 两者区别、MySQL / PostgreSQL 示例、何时不该用的判断 |
+| 五、数据库差异 | 五库定位、方言差异速查表、MySQL 5.7→8.0 等版本分水岭、选型建议 |
+| 六、习惯清单 | 7 条日常注意点 |
+
+### 验证
+
+- [x] 2 个 mermaid 块用 mermaid@11 在 Chromium 中 parse + render 通过
+- [x] 结构检查：围栏 36 个标记配对、标题层级无跳级、prompt 类型合法（tip / warning / danger）、无 Liquid 残留、无行尾空格
+- [ ] 未执行 `jekyll build`（本机 Ruby 2.6.10 且无 jekyll gem），渲染效果需 CI 确认
+- [ ] 第三方文档站（postgresql.org）本机 DNS 解析超时，PostgreSQL 相关条目基于既有知识编写，未逐条联网核对

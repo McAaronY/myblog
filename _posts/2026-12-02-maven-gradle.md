@@ -771,14 +771,107 @@ flowchart LR
   D --> E["target/*.jar 或 build/libs/*.jar"]
 ```
 
-## 十一、常见问题
+## 十一、常见错误排查
+
+错误分两类：**依赖下载类**（仓库不可达、版本不存在、本地仓库损坏）和**构建执行类**（编译失败、任务不存在、版本冲突、内存不足）。先分清再查。
+
+### 1. Maven 常见错误
+
+| 错误信息 | 含义 | 排查与处理 |
+| --- | --- | --- |
+| `Could not resolve dependencies` | 依赖下载失败或版本不存在 | 检查 `settings.xml` 镜像、`mvn -U` 强制更新；确认版本在仓库里 |
+| `Non-resolvable parent POM` | 父 POM 找不到 | 检查父工程的 `groupId` / `artifactId` / `version` 是否与父工程一致 |
+| `BUILD FAILURE` 但无明细 | 日志被截断 | 加 `-e` 看堆栈，`-X` 看调试信息 |
+| `The plugin ... does not exist` | 插件未下载 | `mvn -U` 强制更新，或删掉 `~/.m2/repository` 里对应目录重试 |
+| `No plugin found for prefix` | 插件前缀未解析 | 换成全限定名，如 `org.apache.maven.plugins:maven-clean-plugin:clean` |
+| `There are test failures` | 测试失败 | 看 `target/surefire-reports/*.txt`，`mvn test -Dtest=类名` 单独重跑 |
+| `OutOfMemoryError: Java heap space` | 堆内存不足 | `MAVEN_OPTS="-Xmx2g" mvn ...`，或在 `~/.mavenrc` 里设置 |
+| `java.lang.NoClassDefFoundError` | 运行时缺类 | 构建期 `mvn dependency:tree` 看依赖是否被 `provided` / `test` 作用域过滤 |
+| `BUILD FAILURE` 且 `ERROR: COMPILATION ERROR` | 源码编译错误 | 看错误行号，常见是 JDK 版本与 `maven.compiler.source` 不一致 |
+| `The project ... has 1 error` | POM 语法错误 | `xmllint` 校验或用 IDE 打开定位未闭合标签 |
+
+### 2. Gradle 常见错误
+
+| 错误信息 | 含义 | 排查与处理 |
+| --- | --- | --- |
+| `Could not resolve ...` | 依赖下载失败 | 检查 `~/.gradle/init.gradle` 镜像，`./gradlew --refresh-dependencies` |
+| `Task 'xxx' not found in root project` | 任务名写错或插件未应用 | `./gradlew tasks` 列出全部任务；确认 `plugins` 块里有对应插件 |
+| `Plugin [id: 'xxx'] was not found` | 插件未下载或版本不存在 | 检查网络与镜像，确认 `plugins` 块里版本号写法正确 |
+| `Execution failed for task ':compileJava'` | 编译失败 | 看 `> Compilation failed` 后面的具体行号 |
+| `Caused by: java.lang.OutOfMemoryError` | Gradle 守护进程内存不足 | `gradle.properties` 里设 `org.gradle.jvmargs=-Xmx2g` |
+| `Unsupported class file major version` | JDK 版本与源码版本不匹配 | 统一 `toolchain` 的 `languageVersion`，或切换 `JAVA_HOME` |
+| `A problem occurred evaluating root project` | `build.gradle` 语法错误 | 看报错行号，常见是括号未闭合 |
+| `Could not determine the dependencies` | 依赖配置错误 | 检查 `dependencies` 块里坐标格式 `group:artifact:version` |
+| `BUILD FAILED in Xs` 且无明细 | 日志被截断 | 加 `--info` 看详细日志，`--stacktrace` 看堆栈 |
+| `Gradle build daemon disappeared` | 守护进程崩溃 | `./gradlew --stop` 重启，或删掉 `~/.gradle/daemon/` |
+
+### 3. 通用排查步骤
+
+```bash
+# 1. 先看完整堆栈，再决定动哪一层
+mvn -e clean package
+./gradlew --stacktrace build
+
+# 2. 干净重来：清产物 + 清缓存
+mvn clean
+rm -rf ~/.m2/repository/你的依赖路径
+
+./gradlew clean
+rm -rf ~/.gradle/caches
+
+# 3. 确认环境版本
+mvn -v
+./gradlew -v
+```
+
+### 4. 依赖冲突的定位方法
+
+```bash
+# Maven：看依赖树里同名不同版本
+mvn dependency:tree | grep -i "artifactId"
+
+# Gradle：看冲突提示
+./gradlew dependencies --configuration runtimeClasspath | grep -i conflict
+
+# 强制统一版本（Maven）：在 dependencyManagement 里写死版本
+```
+
+## 十二、日常速查表
+
+### 1. Maven 高频命令速查
+
+| 场景 | 命令 |
+| --- | --- |
+| 干净构建 | `mvn clean package` |
+| 跳过测试 | `mvn clean package -DskipTests` |
+| 只编译 | `mvn compile` |
+| 运行测试 | `mvn test` |
+| 单个测试类 | `mvn test -Dtest=UserServiceTest` |
+| 安装到本地仓库 | `mvn install` |
+| 依赖树 | `mvn dependency:tree` |
+| 强制更新依赖 | `mvn -U clean package` |
+| 离线构建 | `mvn -o clean package` |
+| 调试日志 | `mvn -X clean package` |
+
+### 2. Gradle 高频命令速查
+
+| 场景 | 命令 |
+| --- | --- |
+| 干净构建 | `./gradlew clean build` |
+| 跳过测试 | `./gradlew clean build -x test` |
+| 只编译 | `./gradlew compileJava` |
+| 运行测试 | `./gradlew test` |
+| 单个测试 | `./gradlew test --tests "com.example.UserServiceTest.testLogin"` |
+| 列出任务 | `./gradlew tasks` |
+| 依赖树 | `./gradlew dependencies --configuration runtimeClasspath` |
+| 离线构建 | `./gradlew --offline build` |
+| 详细日志 | `./gradlew --info build` |
+| 堆栈追踪 | `./gradlew --stacktrace build` |
+
+### 3. 其他常见问题
 
 | 问题 | 原因 | 处理 |
 | --- | --- | --- |
-| `Could not resolve dependencies` | 仓库不可达或依赖版本不存在 | 检查 `settings.xml` 镜像与代理，`mvn -U` 强制更新 |
-| `BUILD FAILURE` 但无明细 | 日志被截断 | 加 `-e` 看堆栈，`-X` 看调试信息 |
-| Gradle 任务不存在 | 任务名写错 | `./gradlew tasks` 列出全部任务 |
-| 依赖版本冲突 | 传递依赖拉进多个版本 | `mvn dependency:tree` / `./gradlew dependencies` 定位 |
 | 本地仓库损坏 | 依赖下载中断 | 删掉对应目录重新构建，或 `dependency:purge-local-repository` |
 | 多模块循环依赖 | 模块互相引用 | 拆出公共模块，依赖只走单向 |
 | `archetype:generate` 交互卡住 | 等待输入 | 用 `-D` 参数一次性传齐 groupId、artifactId、version |

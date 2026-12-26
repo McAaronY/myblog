@@ -193,7 +193,169 @@ mvn test jacoco:report
 # 报告：build/reports/jacoco/test/html/index.html
 ```
 
-## 五、创建项目
+## 五、代码检查与依赖漏洞扫描
+
+先分清三类检查，工具和命令不同：
+
+| 检查类型 | 查什么 | 典型工具 |
+| --- | --- | --- |
+| 代码质量 | 空指针风险、资源未关闭、未使用变量、复杂度过高 | Checkstyle、SpotBugs、ErrorProne、PMD |
+| 代码风格 | 缩进、命名、import 顺序 | Checkstyle、Spotless、google-java-format |
+| 依赖漏洞 | 依赖包存在已知 CVE | OWASP Dependency-Check、Snyk、Dependabot |
+
+### 1. Maven：Checkstyle + SpotBugs
+
+在 `pom.xml` 里声明插件，构建时自动执行：
+
+```xml
+<build>
+    <plugins>
+        <!-- 代码风格检查 -->
+        <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-checkstyle-plugin</artifactId>
+            <version>3.6.0</version>
+            <configuration>
+                <configLocation>checkstyle.xml</configLocation>
+            </configuration>
+            <executions>
+                <execution>
+                    <id>checkstyle</id>
+                    <phase>verify</phase>
+                    <goals><goal>check</goal></goals>
+                </execution>
+            </executions>
+        </plugin>
+
+        <!-- 字节码级缺陷检测（空指针、资源泄漏、线程问题） -->
+        <plugin>
+            <groupId>com.github.spotbugs</groupId>
+            <artifactId>spotbugs-maven-plugin</artifactId>
+            <version>4.8.6.0</version>
+            <executions>
+                <execution>
+                    <phase>verify</phase>
+                    <goals><goal>check</goal></goals>
+                </execution>
+            </executions>
+        </plugin>
+    </plugins>
+</build>
+```
+
+单独运行（不绑定生命周期时）：
+
+```bash
+mvn checkstyle:check        # 报告：target/checkstyle-result.xml
+mvn spotbugs:check          # 报告：target/spotbugsXml.xml
+mvn verify                  # 上面两个都绑定到 verify 阶段，一起跑
+```
+
+### 2. Gradle：checkstyle + spotbugs + spotless
+
+```groovy
+// build.gradle
+plugins {
+    id 'java'
+    id 'checkstyle'          // 内置插件
+    id 'com.github.spotbugs' version '6.0.15'
+    id 'com.diffplug.spotless' version '6.25.0'
+}
+
+checkstyle {
+    toolVersion = '10.17.0'
+    configFile = file('config/checkstyle/checkstyle.xml')
+    ignoreFailures = false    // 有违规就让构建失败
+}
+
+spotbugs {
+    toolVersion = '4.8.6'
+    ignoreFailures = false
+}
+
+spotless {
+    java {
+        googleJavaFormat('1.17.0')   // 自动格式化
+    }
+}
+```
+
+```bash
+./gradlew checkstyleMain checkstyleTest   # 报告：build/reports/checkstyle/
+./gradlew spotbugsMain spotbugsTest       # 报告：build/reports/spotbugs/
+./gradlew spotlessCheck                   # 只检查不改
+./gradlew spotlessApply                   # 自动格式化
+./gradlew check                           # checkstyle + spotbugs + 测试一起跑
+```
+
+### 3. 依赖漏洞扫描
+
+#### Maven：OWASP Dependency-Check
+
+```xml
+<plugin>
+    <groupId>org.owasp</groupId>
+    <artifactId>dependency-check-maven</artifactId>
+    <version>10.0.2</version>
+    <configuration>
+        <failBuildOnCVSS>7</failBuildOnCVSS>   <!-- CVSS >= 7 的漏洞让构建失败 -->
+    </configuration>
+</plugin>
+```
+
+```bash
+mvn dependency-check:check
+# 报告：target/dependency-check-report.html
+```
+
+首次运行会下载 NVD 数据库（约 1 GB），之后增量更新。
+
+#### Gradle：dependency-check
+
+```groovy
+plugins {
+    id 'org.owasp.dependencycheck' version '10.0.2'
+}
+
+dependencyCheck {
+    failBuildOnCVSS = 7
+    analyzers {
+        ossIndex.enabled = true
+    }
+}
+```
+
+```bash
+./gradlew dependencyCheckAnalyze
+# 报告：build/reports/dependency-check-report.html
+```
+
+#### 轻量替代：`mvn versions` 与人工核对
+
+没有扫描工具时，先看依赖有没有旧版本：
+
+```bash
+# Maven：列出可升级的依赖版本
+mvn versions:display-dependency-updates
+
+# Gradle：看依赖树里同名不同版本
+./gradlew dependencies --configuration runtimeClasspath | grep -i conflict
+```
+
+### 4. 常见问题与处理
+
+| 现象 | 原因 | 处理 |
+| --- | --- | --- |
+| Checkstyle 大量误报 | 规则与团队规范不匹配 | 用 `checkstyle.xml` 自定义规则，或 `ignoreFailures` 先放行 |
+| SpotBugs 报告太多 | 误报率较高 | 按规则逐个确认，确认误报后在 `findbugs-exclude.xml` 里排除 |
+| Dependency-Check 下载失败 | NVD 站点被墙 | 配置 `nvdApiKey`，或先跑一次更新数据库 |
+| Gradle `check` 任务不存在 | 没应用 `checkstyle` 插件 | `plugins` 块里加 `id 'checkstyle'` |
+| 修复漏洞后构建变慢 | 扫描每次都联网查数据库 | 只在 CI 里跑扫描，本地 `check` 不跑 |
+
+> 漏洞扫描要放在 CI 里跑，不要每次本地构建都跑：首次下载 NVD 数据库约 1 GB，增量更新也要几十秒，本地 `check` 只跑 Checkstyle 和 SpotBugs 即可。
+{: .prompt-tip }
+
+## 六、创建项目
 
 ### 1. Maven：archetype 生成
 
@@ -265,7 +427,7 @@ curl https://start.spring.io/starter.zip \
   -o demo-app.zip && unzip demo-app.zip -d demo-app
 ```
 
-## 六、多模块项目
+## 七、多模块项目
 
 多模块 = 一个父工程管多个子工程，子工程之间可以互相依赖。
 
@@ -397,7 +559,7 @@ mvn -pl web clean package
 > 多模块的依赖方向必须单向：`web → service → common`。循环依赖在构建时就会报错，不要用「互相引用」绕过去。
 {: .prompt-warning }
 
-## 七、插件
+## 八、插件
 
 插件是构建能力的扩展：编译、打包、测试、代码检查都靠插件。
 
@@ -470,7 +632,7 @@ spring-boot = "3.3.0"
 spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-starter-web", version.ref = "spring-boot" }
 ```
 
-## 八、项目结构与配置文件
+## 九、项目结构与配置文件
 
 ### 1. Maven 核心文件
 
@@ -529,7 +691,7 @@ java {
 }
 ```
 
-## 九、日常组合命令
+## 十、日常组合命令
 
 ```bash
 # 一键：清理缓存 → 构建 → 跑测试
@@ -550,7 +712,7 @@ flowchart LR
   D --> E["target/*.jar 或 build/libs/*.jar"]
 ```
 
-## 十、常见问题
+## 十一、常见问题
 
 | 问题 | 原因 | 处理 |
 | --- | --- | --- |
@@ -561,6 +723,9 @@ flowchart LR
 | 本地仓库损坏 | 依赖下载中断 | 删掉对应目录重新构建，或 `dependency:purge-local-repository` |
 | 多模块循环依赖 | 模块互相引用 | 拆出公共模块，依赖只走单向 |
 | `archetype:generate` 交互卡住 | 等待输入 | 用 `-D` 参数一次性传齐 groupId、artifactId、version |
+| Checkstyle 大量误报 | 规则与团队规范不匹配 | 自定义 `checkstyle.xml`，或先用 `ignoreFailures` 放行 |
+| Dependency-Check 下载失败 | NVD 站点被墙 | 配置 `nvdApiKey`，或先跑一次更新数据库 |
+| 漏洞扫描拖慢本地构建 | 每次联网查 NVD 数据库 | 扫描只放 CI，本地 `check` 只跑 Checkstyle / SpotBugs |
 
 > Gradle Wrapper 是保证团队版本一致的唯一手段，提交 `gradle/wrapper/` 目录与 `gradlew`，不要只提交 `build.gradle`。
 {: .prompt-tip }

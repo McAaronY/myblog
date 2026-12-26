@@ -42,7 +42,65 @@ brew install --cask zulu@17        # 示例：17 系列 JDK
 sdk install gradle 8.11
 ```
 
-### 3. 指定 JDK 版本
+### 3. 配置仓库镜像（国内加速）
+
+默认仓库是 `repo.maven.apache.org`，国内访问经常超时。先配镜像，构建速度能差一个量级。
+
+#### Maven：`settings.xml`
+
+`settings.xml` 放在用户目录 `~/.m2/settings.xml`（不是项目里，团队共享镜像时才放项目根目录），写一个阿里云镜像：
+
+```xml
+<!-- ~/.m2/settings.xml -->
+<settings>
+    <mirrors>
+        <mirror>
+            <id>aliyunmaven</id>
+            <name>阿里云 Maven 镜像</name>
+            <url>https://maven.aliyun.com/repository/public</url>
+            <mirrorOf>central</mirrorOf>
+        </mirror>
+    </mirrors>
+</settings>
+```
+
+验证镜像是否生效：
+
+```bash
+mvn help:effective-settings | grep -A3 aliyun
+```
+
+常用镜像地址对照：
+
+| 镜像 | 地址 | 说明 |
+| --- | --- | --- |
+| 阿里云 | `https://maven.aliyun.com/repository/public` | 国内最常用，覆盖 central |
+| 华为云 | `https://repo.huaweicloud.com/repository/maven/` | 同步较完整 |
+| 腾讯云 | `https://mirrors.cloud.tencent.com/nexus/repository/maven-public/` | 覆盖 central |
+| Maven Central（官方） | `https://repo.maven.apache.org/maven2` | 默认，无需配置 |
+
+#### Gradle：`init.gradle`
+
+Gradle 的镜像配置放在 `~/.gradle/init.gradle`（全局）或项目根目录 `init.gradle`（只对当前项目生效）：
+
+```groovy
+// ~/.gradle/init.gradle
+allprojects {
+    repositories {
+        maven { url 'https://maven.aliyun.com/repository/public' }
+        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+        mavenCentral()
+    }
+}
+```
+
+验证：
+
+```bash
+./gradlew dependencies --configuration runtimeClasspath
+```
+
+### 4. 指定 JDK 版本
 
 ```bash
 # Maven：通过 JAVA_HOME 或 -D 参数
@@ -639,7 +697,7 @@ spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-start
 | 文件 | 说明 |
 | --- | --- |
 | `pom.xml` | 项目配置：依赖、插件、版本 |
-| `settings.xml` | 用户级配置：仓库镜像、代理 |
+| `settings.xml` | 用户级配置：仓库镜像、代理，放在 `~/.m2/settings.xml` |
 | `~/.m2/repository/` | 本地依赖仓库 |
 
 ```xml
@@ -670,6 +728,7 @@ spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-start
 | `build.gradle` / `build.gradle.kts` | 构建配置 |
 | `settings.gradle` | 项目名与模块定义 |
 | `gradle.properties` | 全局属性，如 `org.gradle.jvmargs` |
+| `~/.gradle/init.gradle` | 全局镜像配置，见第一节 |
 | `~/.gradle/` | 全局缓存与配置 |
 
 ```groovy

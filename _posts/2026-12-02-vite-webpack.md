@@ -282,7 +282,150 @@ module.exports = {
 }
 ```
 
-## 六、插件使用
+## 六、ESLint 配置
+
+ESLint 是 JavaScript/TypeScript 的代码检查工具：检查语法错误、未使用变量、风格不一致。Vite 和 Webpack 都需要单独安装并配置。
+
+### 1. 安装
+
+```bash
+# ESLint 9+（扁平配置 flat config）
+npm install --save-dev eslint
+
+# 初始化向导（交互式生成配置）
+npx eslint --init
+```
+
+### 2. 扁平配置 `eslint.config.js`
+
+ESLint 9 起默认用扁平配置（旧的 `.eslintrc.*` 已废弃）：
+
+```javascript
+// eslint.config.js
+import js from '@eslint/js'
+import globals from 'globals'
+
+export default [
+  {
+    files: ['**/*.js', '**/*.ts', '**/*.vue'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'module',
+      globals: {
+        ...globals.browser,
+        ...globals.node,
+      },
+    },
+    rules: {
+      'no-unused-vars': 'warn',     // 未使用变量警告
+      'no-console': 'warn',         // 禁止 console.log
+      'semi': ['error', 'never'],   // 不用分号
+    },
+  },
+  js.configs.recommended,            // ESLint 官方推荐规则集
+]
+```
+
+### 3. Vue 与 React 的 ESLint 配置
+
+#### Vue 3
+
+```bash
+npm install --save-dev eslint-plugin-vue
+```
+
+```javascript
+// eslint.config.js
+import pluginVue from 'eslint-plugin-vue'
+
+export default [
+  ...pluginVue.configs['flat/essential'],   // Vue 基础规则
+  {
+    files: ['**/*.vue'],
+    rules: {
+      'vue/multi-word-component-names': 'off',  // 关闭组件名多词限制
+    },
+  },
+]
+```
+
+#### React
+
+```bash
+npm install --save-dev eslint-plugin-react eslint-plugin-react-hooks
+```
+
+```javascript
+// eslint.config.js
+import react from 'eslint-plugin-react'
+import reactHooks from 'eslint-plugin-react-hooks'
+
+export default [
+  react.configs.flat.recommended,
+  reactHooks.configs['recommended-latest'],
+  {
+    settings: {
+      react: { version: 'detect' },   // 自动检测 React 版本
+    },
+  },
+]
+```
+
+### 4. TypeScript 支持
+
+```bash
+npm install --save-dev typescript-eslint
+```
+
+```javascript
+// eslint.config.js
+import tseslint from 'typescript-eslint'
+
+export default [
+  ...tseslint.configs.recommended,      // TS 推荐规则集
+  {
+    files: ['**/*.ts', '**/*.tsx'],
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'warn',  // 禁止 any
+    },
+  },
+]
+```
+
+### 5. 运行与集成
+
+```bash
+# 检查全部文件
+npx eslint .
+
+# 自动修复可修复的问题（未用变量、引号、分号等）
+npx eslint . --fix
+
+# 只检查 src 目录
+npx eslint src/
+```
+
+```json
+// package.json：把 lint 集成到 npm scripts
+{
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix"
+  }
+}
+```
+
+```mermaid
+flowchart LR
+  A["保存文件"] --> B["ESLint 检查"]
+  B -->|"有问题"| C["编辑器提示 / --fix 自动修复"]
+  B -->|"通过"| D["提交代码"]
+```
+
+> ESLint 只检查语法与风格，不做类型检查。TypeScript 项目仍需单独跑 `npx tsc --noEmit`。
+{: .prompt-tip }
+
+## 七、插件使用
 
 ### 1. Vite 插件
 
@@ -291,7 +434,7 @@ module.exports = {
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
- export default defineConfig({
+export default defineConfig({
   plugins: [vue()],
 })
 ```
@@ -332,7 +475,7 @@ Loader 负责把非 JS 文件转成模块，插件负责构建流程整体：
 | 生成产物 | `generateBundle` | `emit` 钩子 |
 | 开发服务器 | `configureServer` | `devServer` 配置 |
 
-## 七、代码分包（Code Splitting）
+## 八、代码分包（Code Splitting）
 
 分包 = 把代码拆成多个文件，按需加载，避免首屏加载全部代码。
 
@@ -389,7 +532,7 @@ optimization: {
 | 依赖级 | 第三方库大 | 把 React/Vue 单独成包，浏览器可缓存 |
 | 组件级 | 大组件按需 | 图表、编辑器等重组件懒加载 |
 
-## 八、优化 JS 执行性能
+## 九、优化 JS 执行性能
 
 ### 1. Tree Shaking
 
@@ -424,7 +567,7 @@ npx webpack --mode production
 4. **开启缓存**：`[name]-[hash]` 文件名让浏览器长期缓存静态资源。
 5. **分析打包结果**：`vite-bundle-visualizer` 或 `webpack-bundle-analyzer` 看体积分布。
 
-## 九、多入口（Multi-Page）
+## 十、多入口（Multi-Page）
 
 多入口 = 一个项目生成多个 HTML 页面，各自有独立的 JS 入口。
 
@@ -475,7 +618,7 @@ module.exports = {
 }
 ```
 
-## 十、Vue 与 React 现代开发
+## 十一、Vue 与 React 现代开发
 
 ### 1. Vue 3 + Vite
 
@@ -526,7 +669,7 @@ export default function App() {
 | 副作用 | `watch` / `watchEffect` | `useEffect` |
 | 生态 | Vue Router、Pinia | React Router、Redux |
 
-## 十一、TypeScript 支持
+## 十二、TypeScript 支持
 
 ### 1. Vite：`--template xxx-ts`
 
@@ -568,7 +711,7 @@ npx tsc --noEmit
 # Webpack：ts-loader 可开启 transpileOnly 跳过类型检查（构建更快）
 ```
 
-## 十二、开发环境与生产环境的区别
+## 十三、开发环境与生产环境的区别
 
 | 维度 | 开发环境（dev） | 生产环境（production） |
 | --- | --- | --- |
@@ -596,7 +739,7 @@ if (import.meta.env.PROD) {
 }
 ```
 
-## 十三、常见问题
+## 十四、常见问题
 
 | 问题 | 原因 | 处理 |
 | --- | --- | --- |

@@ -193,7 +193,284 @@ mvn test jacoco:report
 # 报告：build/reports/jacoco/test/html/index.html
 ```
 
-## 五、项目结构与配置文件
+## 五、创建项目
+
+### 1. Maven：archetype 生成
+
+`maven-archetype-quickstart` 是官方默认模板，生成一个带 `App.java` 和测试的最小工程：
+
+```bash
+# 交互式：按提示填写 groupId、artifactId、version
+mvn archetype:generate \
+  -DgroupId=com.example \
+  -DartifactId=demo-app \
+  -DarchetypeArtifactId=maven-archetype-quickstart \
+  -DarchetypeVersion=1.5
+
+cd demo-app
+mvn test
+mvn package
+java -jar target/demo-app-1.0-SNAPSHOT.jar
+```
+
+指定 JDK 版本的模板用 `quickstart` 的 `1.5` 以上版本即可，Java 版本在 `pom.xml` 里改 `maven.compiler.source` / `target`：
+
+```xml
+<properties>
+    <maven.compiler.source>17</maven.compiler.source>
+    <maven.compiler.target>17</maven.compiler.target>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+</properties>
+```
+
+### 2. Gradle：init 生成
+
+```bash
+# Java 应用（application 插件，提供 run 任务）
+./gradlew init --type java-application --project-name demo-app --package com.example
+
+# Java 库（纯 jar，不带主类）
+./gradlew init --type java-library --project-name demo-lib
+
+# 查看所有模板
+./gradlew init --list-types
+```
+
+生成后结构：
+
+```text
+demo-app/
+├── app/                 # Java 应用模块
+│   ├── src/main/java/
+│   ├── src/test/java/
+│   └── build.gradle
+├── build.gradle
+├── settings.gradle
+├── gradlew              # Wrapper 脚本
+└── gradle/wrapper/      # 锁定 Gradle 版本
+```
+
+### 3. Spring Initializr
+
+Spring Boot 项目推荐用 [start.spring.io](https://start.spring.io/) 或 CLI 工具生成骨架，比手写依赖省事：
+
+```bash
+# Spring Boot CLI（需先安装 spring boot cli）
+spring init --dependencies=web,data-jpa demo-app
+
+# 或命令行直接生成
+curl https://start.spring.io/starter.zip \
+  -d dependencies=web,data-jpa \
+  -d build=maven -d type=maven-project -d language=java -d bootVersion=3.3.0 \
+  -o demo-app.zip && unzip demo-app.zip -d demo-app
+```
+
+## 六、多模块项目
+
+多模块 = 一个父工程管多个子工程，子工程之间可以互相依赖。
+
+```mermaid
+flowchart TB
+  P["父工程 pom.xml / build.gradle"] --> C1["common（公共工具）"]
+  P --> C2["service（业务逻辑）"]
+  P --> C3["web（启动入口）"]
+  C2 --> C1
+  C3 --> C2
+```
+
+### 1. Maven：父 POM + 子模块
+
+父工程 `pom.xml`（`packaging` 设为 `pom`，只做管理不打包）：
+
+```xml
+<project>
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example</groupId>
+    <artifactId>parent</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <modules>
+        <module>common</module>
+        <module>service</module>
+        <module>web</module>
+    </modules>
+
+    <properties>
+        <java.version>17</java.version>
+        <spring-boot.version>3.3.0</spring-boot.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- 统一版本，子模块只写 groupId + artifactId -->
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${spring-boot.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+</project>
+```
+
+子模块 `service/pom.xml` 通过 `parent` 继承父工程：
+
+```xml
+<parent>
+    <groupId>com.example</groupId>
+    <artifactId>parent</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+</parent>
+<artifactId>service</artifactId>
+
+<dependencies>
+    <dependency>
+        <groupId>com.example</groupId>
+        <artifactId>common</artifactId>
+        <version>${project.version}</version>
+    </dependency>
+</dependencies>
+```
+
+### 2. Gradle：settings.gradle + 子项目
+
+`settings.gradle` 声明模块：
+
+```groovy
+rootProject.name = 'parent'
+include 'common', 'service', 'web'
+```
+
+子模块 `service/build.gradle` 声明对 `common` 的依赖：
+
+```groovy
+dependencies {
+    implementation project(':common')
+}
+```
+
+根工程 `build.gradle` 用 `allprojects` 统一配置（Java 版本、仓库）：
+
+```groovy
+allprojects {
+    group = 'com.example'
+    version = '1.0.0-SNAPSHOT'
+
+    repositories {
+        mavenCentral()
+    }
+}
+
+subprojects {
+    apply plugin: 'java'
+    java {
+        toolchain {
+            languageVersion = JavaVersion.VERSION_17
+        }
+    }
+}
+```
+
+### 3. 多模块构建命令
+
+```bash
+# Maven：构建全部，顺序由依赖决定
+mvn clean package
+
+# 只构建某个模块及其依赖
+mvn -pl web -am clean package     # -pl 指定模块，-am 同时构建它依赖的模块
+
+# 只构建某个模块，不构建依赖（依赖需已发布到本地仓库）
+mvn -pl web clean package
+
+# Gradle：构建全部
+./gradlew clean build
+
+# 只构建某个模块
+./gradlew :web:build
+./gradlew :web:build :service:test   # 多个任务一次跑
+```
+
+> 多模块的依赖方向必须单向：`web → service → common`。循环依赖在构建时就会报错，不要用「互相引用」绕过去。
+{: .prompt-warning }
+
+## 七、插件
+
+插件是构建能力的扩展：编译、打包、测试、代码检查都靠插件。
+
+### 1. Maven 插件
+
+常用插件及默认绑定：
+
+| 插件 | 作用 | 常用命令 |
+| --- | --- | --- |
+| `maven-compiler-plugin` | 编译源码 | `mvn compiler:compile` |
+| `maven-surefire-plugin` | 跑单元测试 | `mvn test` |
+| `maven-jar-plugin` | 打 jar 包 | `mvn jar:jar` |
+| `maven-install-plugin` | 安装到本地仓库 | `mvn install` |
+| `maven-deploy-plugin` | 部署到远程仓库 | `mvn deploy` |
+| `spring-boot-maven-plugin` | 打可执行 jar、启动 | `mvn spring-boot:run` |
+| `maven-dependency-plugin` | 依赖树、排除 | `mvn dependency:tree` |
+| `maven-site-plugin` | 生成项目文档站点 | `mvn site` |
+
+在 `pom.xml` 里声明插件版本：
+
+```xml
+<build>
+    <plugins>
+        <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <version>3.13.0</version>
+            <configuration>
+                <release>17</release>
+            </configuration>
+        </plugin>
+    </plugins>
+</build>
+```
+
+### 2. Gradle 插件
+
+```groovy
+// build.gradle：plugins 块声明插件，version 写在 id 后面
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '3.3.0'
+    id 'io.spring.dependency-management' version '1.1.4'
+    id 'jacoco'                       // 覆盖率
+}
+```
+
+Gradle 插件的常见区别：
+
+| 插件 | 作用 |
+| --- | --- |
+| `java` | 编译、测试、打包为 jar |
+| `java-library` | 构建可被其他项目依赖的库 |
+| `application` | 提供 `run` 任务，生成可执行应用 |
+| `org.springframework.boot` | 打可执行 jar、`bootRun` 任务 |
+| `jacoco` | 测试覆盖率报告 |
+| `checkstyle` / `spotless` | 代码风格检查与自动格式化 |
+
+### 3. 插件版本管理
+
+- **Maven**：版本写在 `<pluginManagement>` 或插件本体里，团队统一版本靠父 POM 继承。
+- **Gradle**：用 `buildscript` 或 `plugins` 块声明；多模块统一版本可用 `dependencyManagement` 插件或 `versions` catalog：
+
+```toml
+# gradle/libs.versions.toml：版本集中管理
+[versions]
+spring-boot = "3.3.0"
+
+[libraries]
+spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-starter-web", version.ref = "spring-boot" }
+```
+
+## 八、项目结构与配置文件
 
 ### 1. Maven 核心文件
 
@@ -252,7 +529,7 @@ java {
 }
 ```
 
-## 六、日常组合命令
+## 九、日常组合命令
 
 ```bash
 # 一键：清理缓存 → 构建 → 跑测试
@@ -273,7 +550,7 @@ flowchart LR
   D --> E["target/*.jar 或 build/libs/*.jar"]
 ```
 
-## 七、常见问题
+## 十、常见问题
 
 | 问题 | 原因 | 处理 |
 | --- | --- | --- |
@@ -282,6 +559,8 @@ flowchart LR
 | Gradle 任务不存在 | 任务名写错 | `./gradlew tasks` 列出全部任务 |
 | 依赖版本冲突 | 传递依赖拉进多个版本 | `mvn dependency:tree` / `./gradlew dependencies` 定位 |
 | 本地仓库损坏 | 依赖下载中断 | 删掉对应目录重新构建，或 `dependency:purge-local-repository` |
+| 多模块循环依赖 | 模块互相引用 | 拆出公共模块，依赖只走单向 |
+| `archetype:generate` 交互卡住 | 等待输入 | 用 `-D` 参数一次性传齐 groupId、artifactId、version |
 
 > Gradle Wrapper 是保证团队版本一致的唯一手段，提交 `gradle/wrapper/` 目录与 `gradlew`，不要只提交 `build.gradle`。
 {: .prompt-tip }
